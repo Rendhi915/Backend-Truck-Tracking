@@ -226,59 +226,151 @@ const checkTruckInZones = async (req, res) => {
 
 const getNearbyTrucks = async (req, res) => {
   try {
-    const { latitude, longitude, radius = 1000 } = req.query; // radius in meters
-    
-    if (!latitude || !longitude) {
+    // Accept coordinates from query or body and support common aliases (case-insensitive)
+    const q = req.query || {};
+    const b = req.body || {};
+    const qLC = Object.fromEntries(Object.entries(q).map(([k, v]) => [String(k).toLowerCase(), v]));
+    const bLC = Object.fromEntries(Object.entries(b).map(([k, v]) => [String(k).toLowerCase(), v]));
+
+    let latitudeRaw = qLC.latitude ?? qLC.lat ?? bLC.latitude ?? bLC.lat;
+    let longitudeRaw = qLC.longitude ?? qLC.lng ?? qLC.lon ?? qLC.long ?? bLC.longitude ?? bLC.lng ?? bLC.lon ?? bLC.long;
+    let radiusRaw = qLC.radius ?? bLC.radius ?? 1000; // meters
+
+    // Support x/y aliases (commonly x=lng, y=lat)
+    if ((latitudeRaw === undefined || latitudeRaw === null || latitudeRaw === '') && (qLC.y ?? bLC.y) !== undefined) {
+      latitudeRaw = qLC.y ?? bLC.y;
+    }
+    if ((longitudeRaw === undefined || longitudeRaw === null || longitudeRaw === '') && (qLC.x ?? bLC.x) !== undefined) {
+      longitudeRaw = qLC.x ?? bLC.x;
+    }
+
+    // Support center="lat,lng"
+    const centerRaw = qLC.center ?? bLC.center ?? qLC.centre ?? bLC.centre;
+    if ((latitudeRaw === undefined || longitudeRaw === undefined || latitudeRaw === '' || longitudeRaw === '') && typeof centerRaw === 'string') {
+      const parts = centerRaw.split(',').map(s => s.trim());
+      if (parts.length === 2) {
+        const p0 = parseFloat(parts[0]);
+        const p1 = parseFloat(parts[1]);
+        // Assume center is lat,lng
+        if (Number.isFinite(p0) && Number.isFinite(p1)) {
+          latitudeRaw = latitudeRaw ?? parts[0];
+          longitudeRaw = longitudeRaw ?? parts[1];
+        }
+      }
+    }
+
+    // Support coordinates as [lng, lat] or "lng,lat"
+    let coordsRaw = qLC.coordinates ?? bLC.coordinates ?? qLC.coord ?? bLC.coord ?? qLC.location ?? bLC.location;
+    if ((latitudeRaw === undefined || longitudeRaw === undefined || latitudeRaw === '' || longitudeRaw === '') && coordsRaw !== undefined) {
+      try {
+        if (typeof coordsRaw === 'string') {
+          // Try JSON first
+          if (coordsRaw.trim().startsWith('[')) {
+            const arr = JSON.parse(coordsRaw);
+            if (Array.isArray(arr) && arr.length >= 2) {
+              // Assume [lng, lat]
+              longitudeRaw = longitudeRaw ?? arr[0];
+              latitudeRaw = latitudeRaw ?? arr[1];
+            }
+          } else if (coordsRaw.includes(',')) {
+            const parts = coordsRaw.split(',').map(s => s.trim());
+            if (parts.length >= 2) {
+              // Assume "lng,lat"
+              longitudeRaw = longitudeRaw ?? parts[0];
+              latitudeRaw = latitudeRaw ?? parts[1];
+            }
+          }
+        } else if (Array.isArray(coordsRaw) && coordsRaw.length >= 2) {
+          longitudeRaw = longitudeRaw ?? coordsRaw[0];
+          latitudeRaw = latitudeRaw ?? coordsRaw[1];
+        } else if (typeof coordsRaw === 'object' && coordsRaw !== null) {
+          // { lat, lng } or { latitude, longitude }
+          latitudeRaw = latitudeRaw ?? coordsRaw.latitude ?? coordsRaw.lat;
+          longitudeRaw = longitudeRaw ?? coordsRaw.longitude ?? coordsRaw.lng ?? coordsRaw.lon ?? coordsRaw.long;
+        }
+      } catch (_) {
+        // Ignore parse errors; will fall back to validation error below
+      }
+    }
+
+    let lat;
+    let lng;
+    const radiusMeters = parseInt(radiusRaw, 10);
+
+    if (latitudeRaw === undefined || longitudeRaw === undefined || latitudeRaw === '' || longitudeRaw === '') {
+      // Fallback to sensible default center within PT Borneo Indobara mining area
+      lat = -3.55;
+      lng = 115.60;
+    } else {
+      lat = parseFloat(latitudeRaw);
+      lng = parseFloat(longitudeRaw);
+
+      // Validate numbers and ranges only when provided by client
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Latitude and longitude must be valid numbers'
+        });
+      }
+
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        return res.status(400).json({
+          success: false,
+          message: 'Latitude must be between -90 and 90, longitude between -180 and 180'
+        });
+      }
+    }
+
+    if (!Number.isFinite(radiusMeters) || radiusMeters <= 0) {
       return res.status(400).json({
         success: false,
-        message: 'Latitude and longitude are required'
+        message: 'Radius must be a positive number in meters'
       });
     }
 
-    const lat = parseFloat(latitude);
-    const lng = parseFloat(longitude);
-    const radiusMeters = parseInt(radius);
-
-    // Find trucks within radius
+    // Find trucks within radius using latest GPS position per truck
     const nearbyTrucks = await prismaService.prisma.$queryRaw`
+      WITH latest_pos AS (
+        SELECT DISTINCT ON (gp.truck_id)
+          gp.truck_id,
+          gp.pos,
+          gp.ts
+        FROM gps_position gp
+        WHERE gp.pos IS NOT NULL
+        ORDER BY gp.truck_id, gp.ts DESC
+      )
       SELECT 
         t.id,
-        t.truck_number,
-        t.status,
-        t.latitude,
-        t.longitude,
-        t.fuel_percentage,
-        t.payload_tons,
-        t.driver_name,
+        t.name as truck_name,
+        t.model as model_name,
+        ST_Y(latest_pos.pos::geometry) AS latitude,
+        ST_X(latest_pos.pos::geometry) AS longitude,
         ST_Distance(
-          ST_SetSRID(ST_MakePoint(t.longitude, t.latitude), 4326)::geography,
+          latest_pos.pos,
           ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
-        ) as distance_meters,
-        tm.name as model_name
-      FROM trucks t
-      LEFT JOIN truck_models tm ON t.model_id = tm.id
-      WHERE t.latitude IS NOT NULL 
-        AND t.longitude IS NOT NULL
-        AND ST_DWithin(
-          ST_SetSRID(ST_MakePoint(t.longitude, t.latitude), 4326)::geography,
-          ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,
-          ${radiusMeters}
-        )
+        ) as distance_meters
+      FROM latest_pos
+      JOIN truck t ON t.id = latest_pos.truck_id
+      WHERE ST_DWithin(
+        latest_pos.pos,
+        ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,
+        ${radiusMeters}
+      )
       ORDER BY distance_meters ASC
     `;
 
     const trucksFormatted = nearbyTrucks.map(truck => ({
       id: truck.id,
-      truckNumber: truck.truck_number,
-      model: truck.model_name,
-      status: truck.status,
+      truckNumber: truck.truck_name || null,
+      model: truck.model_name || null,
+      status: undefined,
       location: {
-        latitude: parseFloat(truck.latitude),
-        longitude: parseFloat(truck.longitude)
+        latitude: truck.latitude != null ? parseFloat(truck.latitude) : null,
+        longitude: truck.longitude != null ? parseFloat(truck.longitude) : null
       },
-      fuel: parseFloat(truck.fuel_percentage),
-      payload: parseFloat(truck.payload_tons),
-      driver: truck.driver_name,
+      fuel: undefined,
+      payload: undefined,
+      driver: undefined,
       distance: Math.round(parseFloat(truck.distance_meters))
     }));
 
@@ -293,7 +385,7 @@ const getNearbyTrucks = async (req, res) => {
         trucks: trucksFormatted,
         count: trucksFormatted.length
       },
-      message: `Found ${trucksFormatted.length} trucks within ${radiusMeters}m radius`
+      message: `Found ${trucksFormatted.length} trucks within ${radiusMeters}m radius` + (latitudeRaw === undefined || longitudeRaw === undefined || latitudeRaw === '' || longitudeRaw === '' ? ' (default center used)' : '')
     });
 
   } catch (error) {
@@ -312,21 +404,45 @@ const getNearbyTrucks = async (req, res) => {
 
 const createMiningZone = async (req, res) => {
   try {
-    const { name, zoneType, boundary } = req.body;
+    // Accept flexible body shape: { name, zoneType, boundary } or { name, type, coordinates }
+    const body = req.body || {};
+    const name = body.name;
+    const zoneType = body.zoneType ?? body.type;
+    let boundary = body.boundary ?? body.geometry; // support `geometry` alias
+    let coords = body.coordinates ?? body.coords;
+
+    // Parse stringified inputs if necessary
+    try {
+      if (typeof boundary === 'string') {
+        boundary = JSON.parse(boundary);
+      }
+    } catch (_) { /* ignore parse error */ }
+
+    try {
+      if (typeof coords === 'string') {
+        coords = JSON.parse(coords);
+      }
+    } catch (_) { /* ignore parse error */ }
+
+    if (!boundary && coords && Array.isArray(coords)) {
+      boundary = { type: 'Polygon', coordinates: coords };
+    }
     
     // Validate input
     if (!name || !zoneType || !boundary) {
       return res.status(400).json({
         success: false,
-        message: 'Name, zone type, and boundary are required'
+        message: 'Name, zone type, and boundary are required',
+        hint: 'Send { name, type, coordinates } where coordinates is a Polygon ring [[[lng,lat],...]] or send boundary as GeoJSON Polygon'
       });
     }
 
     // Validate GeoJSON boundary
-    if (!boundary.type || boundary.type !== 'Polygon' || !boundary.coordinates) {
+    if (!boundary || !boundary.type || boundary.type !== 'Polygon' || !boundary.coordinates || !Array.isArray(boundary.coordinates)) {
       return res.status(400).json({
         success: false,
-        message: 'Boundary must be a valid GeoJSON Polygon'
+        message: 'Boundary must be a valid GeoJSON Polygon',
+        example: { type: 'Polygon', coordinates: [[[115.60,-3.55],[115.61,-3.55],[115.61,-3.54],[115.60,-3.54],[115.60,-3.55]]]} 
       });
     }
 
@@ -364,6 +480,16 @@ const createMiningZone = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Zone with this name already exists'
+      });
+    }
+
+    // Relation not found (e.g., mining_zones table missing)
+    if (error.code === '42P01' || (error.code === 'P2010' && error.meta && error.meta.code === '42P01')) {
+      return res.status(501).json({
+        success: false,
+        message: 'Mining zone storage is not configured (table mining_zones is missing)'.trim(),
+        error: process.env.NODE_ENV === 'development' ? error.message : undefined,
+        hint: 'This environment uses static GeoJSON for mining areas. To enable create/update/delete, create table mining_zones or switch to a persistence layer.'
       });
     }
 

@@ -426,6 +426,101 @@ GET /api/vendors/3f1c1c57-8c2e-4a9e-9d0b-3f7c5dd2a7b1/trucks?page=1&limit=20
 
 ---
 
+## Driver Management Endpoints
+
+### 1. Get All Drivers
+```http
+GET /api/drivers
+Authorization: Bearer <token>
+```
+
+Query Parameters:
+- `page` (optional): Page number (default: 1)
+- `limit` (optional): Items per page (default: 50)
+- `status` (optional): Filter by status (`aktif`, `nonaktif`, `cuti`)
+- `vendor_id` (optional): Filter by vendor ID
+
+**Example:**
+```http
+GET /api/drivers?page=1&limit=50&status=aktif
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "drivers": [
+      {
+        "id": 1,
+        "name": "Ahmad Supardi",
+        "phone": "08123456789",
+        "email": "ahmad@email.com",
+        "address": "Jl. Mawar No. 1",
+        "license_number": "SIM123456",
+        "license_type": "SIM B2",
+        "license_expiry": "2025-12-31T00:00:00.000Z",
+        "id_card_number": "3201234567890001",
+        "vendor_id": 1,
+        "status": "aktif",
+        "created_at": "2025-09-10T08:00:06.334Z",
+        "updated_at": "2025-09-10T08:00:06.334Z",
+        "vendor": { "id": 1, "nama_vendor": "PT Vendor Satu" }
+      }
+    ],
+    "pagination": { "page": 1, "limit": 50, "total": 10, "totalPages": 1, "hasNext": false, "hasPrev": false }
+  },
+  "message": "Drivers retrieved successfully"
+}
+```
+
+### 2. Get Specific Driver
+```http
+GET /api/drivers/{driverId}
+Authorization: Bearer <token>
+```
+
+### 3. Create New Driver
+```http
+POST /api/drivers
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "name": "Driver Name",
+  "phone": "08123456789",
+  "email": "driver@email.com",
+  "address": "Driver Address",
+  "license_number": "SIM123456",
+  "license_type": "SIM B2",
+  "license_expiry": "2025-12-31",
+  "id_card_number": "1234567890123456",
+  "vendor_id": 1,
+  "status": "aktif"
+}
+```
+
+### 4. Update Driver
+```http
+PUT /api/drivers/{driverId}
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+### 5. Deactivate (Soft Delete) Driver
+```http
+DELETE /api/drivers/{driverId}
+Authorization: Bearer <token>
+```
+
+### 6. Get Drivers with Expiring Licenses
+```http
+GET /api/drivers/expiring-licenses?days=30
+Authorization: Bearer <token>
+```
+
+---
+
 ## Mining Area Endpoints
 
 ### 1. Get All Mining Areas (GeoJSON)
@@ -464,6 +559,52 @@ GET /api/mining-area/nearby
 Authorization: Bearer <token>
 ```
 
+**Query Parameters:**
+- `latitude` or `lat` (optional): Latitude coordinate (default: -3.55)
+- `longitude` or `lng` or `lon` (optional): Longitude coordinate (default: 115.60)
+- `radius` (optional): Search radius in meters (default: 1000)
+
+**Alternative Parameter Formats:**
+- `x` and `y`: Where x=longitude, y=latitude
+- `center`: Format "lat,lng" (e.g., `center=-3.55,115.60`)
+- `coordinates`: Array format `[lng,lat]` or string `"lng,lat"`
+
+**Examples:**
+```http
+GET /api/mining-area/nearby?lat=-3.284&lng=115.214&radius=1500
+GET /api/mining-area/nearby?x=115.214&y=-3.284
+GET /api/mining-area/nearby?center=-3.284,115.214
+GET /api/mining-area/nearby (uses default center)
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "searchCenter": {
+      "latitude": -3.284,
+      "longitude": 115.214
+    },
+    "radiusMeters": 1500,
+    "trucks": [
+      {
+        "id": "truck-uuid",
+        "truckNumber": "Truck-001",
+        "model": "Liebherr T282C",
+        "location": {
+          "latitude": -3.285,
+          "longitude": 115.215
+        },
+        "distance": 150
+      }
+    ],
+    "count": 1
+  },
+  "message": "Found 1 trucks within 1500m radius"
+}
+```
+
 ### 7. Create Mining Zone
 ```http
 POST /api/mining-area
@@ -474,6 +615,42 @@ Content-Type: application/json
   "name": "Zone A",
   "type": "mining",
   "coordinates": [[[107.6, -6.9], [107.7, -6.9], [107.7, -6.8], [107.6, -6.8], [107.6, -6.9]]]
+}
+```
+
+**Alternative Body Formats:**
+```json
+{
+  "name": "Zone A",
+  "zoneType": "mining",
+  "boundary": {
+    "type": "Polygon",
+    "coordinates": [[[107.6, -6.9], [107.7, -6.9], [107.7, -6.8], [107.6, -6.8], [107.6, -6.9]]]
+  }
+}
+```
+
+**Response (Success):**
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "name": "Zone A",
+    "zoneType": "mining",
+    "isActive": true,
+    "createdAt": "2024-01-08T10:30:00Z"
+  },
+  "message": "Mining zone created successfully"
+}
+```
+
+**Response (Table Not Configured):**
+```json
+{
+  "success": false,
+  "message": "Mining zone storage is not configured (table mining_zones is missing)",
+  "hint": "This environment uses static GeoJSON for mining areas. To enable create/update/delete, create table mining_zones or switch to a persistence layer."
 }
 ```
 
@@ -505,15 +682,15 @@ GET /api/location-history/{truckName}
 Authorization: Bearer <token>
 ```
 
-### 2. Tracking Data (Legacy)
+### 2. Get Tracking Data (Legacy)
 ```http
-GET /api/tracking/{truckName}
+GET /api/tracking/{truckName}/history
 Authorization: Bearer <token>
 ```
 
-### 3. Vehicle Data (Legacy)
+### 3. Additional Compatibility
 ```http
-GET /api/vehicles/{truckName}/locations
+GET /api/fleet/locations
 Authorization: Bearer <token>
 ```
 
@@ -523,28 +700,46 @@ Authorization: Bearer <token>
 
 Connect to WebSocket for real-time updates:
 ```
-ws://localhost:3001
+ws://localhost:3001/ws
 ```
 
-**Subscription Messages:**
+**Subscribe to a channel:**
 ```json
 {
-  "action": "subscribe",
-  "type": "locations"
+  "type": "subscribe",
+  "data": { "channel": "truck_updates" }
+}
+```
+
+**Available channels:**
+- `truck_updates` — Real-time truck locations and status
+- `alerts` — New alerts broadcast
+- `dashboard` — Dashboard statistics updates
+
+**Sample server messages:**
+```json
+{
+  "type": "truck_locations_update",
+  "data": { "type": "FeatureCollection", "features": [] },
+  "timestamp": "2025-09-11T03:43:00.000Z"
 }
 ```
 
 ```json
 {
-  "action": "subscribe", 
-  "type": "alerts"
+  "type": "new_alerts",
+  "data": [
+    { "id": "alert-uuid", "type": "HIGH_TEMP", "severity": 5, "truckName": "Truck-001", "occurredAt": "2025-09-11T03:42:15.000Z" }
+  ],
+  "timestamp": "2025-09-11T03:43:00.000Z"
 }
 ```
 
 ```json
 {
-  "action": "subscribe",
-  "type": "dashboard"
+  "type": "dashboard_update",
+  "data": { "fleet": { "total": 100, "active": 85, "inactive": 15 }, "alerts": { "unresolved": 12 }, "maintenance": { "recentCount": 0 } },
+  "timestamp": "2025-09-11T03:43:00.000Z"
 }
 ```
 
@@ -575,7 +770,7 @@ All endpoints return consistent error format:
 
 1. **Authentication Required**: All endpoints except `/api/auth/login` require JWT token
 2. **Truck Identification**: Use truck `name` (e.g., "Truck-001") for name-based endpoints, `id` (UUID) for ID-based endpoints
-3. **Rate Limiting**: WebSocket broadcasts every 30 seconds for locations, 15 seconds for alerts
+3. **Rate Limiting**: WebSocket broadcasts every 30 seconds for locations, 15 seconds for alerts, and every 60 seconds for dashboard
 4. **Data Format**: All timestamps in ISO 8601 format, coordinates in [longitude, latitude] order
 5. **PostGIS**: Geographic data uses PostGIS format for spatial queries
 
