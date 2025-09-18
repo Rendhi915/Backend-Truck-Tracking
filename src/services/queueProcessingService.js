@@ -1,5 +1,5 @@
 const pool = require('../config/database');
-const { broadcastSensorUpdate } = require('./websocketService');
+// const { broadcastSensorUpdate } = require('./websocketService'); // Currently unused
 
 // ==========================================
 // ASYNC SENSOR QUEUE PROCESSING SERVICE

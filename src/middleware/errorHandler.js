@@ -1,9 +1,9 @@
-const errorHandler = (error, req, res, next) => {
-  console.error('Error occurred:', error);
+const errorHandler = (err, req, res) => {
+  console.error('Error occurred:', err);
 
   // Prisma errors
-  if (error.code && error.code.startsWith('P')) {
-    return handlePrismaError(error, res);
+  if (err.code && err.code.startsWith('P')) {
+    return handlePrismaError(err, res);
   }
 
   // Validation errors

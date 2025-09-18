@@ -1,5 +1,5 @@
 const { PrismaClient } = require('../prisma/generated/client');
-const { faker } = require('@faker-js/faker');
+// const { faker } = require('@faker-js/faker'); // Currently unused
 
 const prisma = new PrismaClient();
 
@@ -63,7 +63,7 @@ function generateRoutePoints(area, pointCount) {
   points.push(startPoint);
   
   // Generate intermediate waypoints in a logical sequence
-  let currentPoint = { ...startPoint };
+  // let currentPoint = startPoint; // Will be used for route calculations 
   
   for (let i = 1; i < pointCount - 1; i++) {
     // Create a path that moves generally in one direction with some variation
@@ -76,7 +76,7 @@ function generateRoutePoints(area, pointCount) {
     };
     
     points.push(nextPoint);
-    currentPoint = nextPoint;
+    // currentPoint = route.points[pointIndex]; // Will be used for future enhancements
   }
   
   // End point (return to depot or nearby location)

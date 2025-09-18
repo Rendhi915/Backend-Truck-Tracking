@@ -463,6 +463,13 @@ class WebSocketServer {
       if (!this.isReady || this.subscriptions.truckUpdates.size === 0) return;
 
       try {
+        // Check database health before querying
+        const health = await prismaService.healthCheck();
+        if (health.status !== 'healthy') {
+          console.log('⚠️ Database unhealthy, skipping location broadcast');
+          return;
+        }
+
         const locations = await prismaService.getRealtimeLocations();
         this.broadcastToSubscription(this.subscriptions.truckUpdates, {
           type: 'truck_locations_update',
@@ -471,6 +478,11 @@ class WebSocketServer {
         });
       } catch (error) {
         console.error('❌ Error broadcasting truck locations:', error);
+        // Mark database as not ready if connection fails
+        if (error.code === 'P1001') {
+          console.log('🔄 Database connection lost, marking as not ready');
+          this.isReady = false;
+        }
       }
     }, 30000); // Every 30 seconds
 
@@ -479,6 +491,13 @@ class WebSocketServer {
       if (!this.isReady || this.subscriptions.alerts.size === 0) return;
 
       try {
+        // Check database health before querying
+        const health = await prismaService.healthCheck();
+        if (health.status !== 'healthy') {
+          console.log('⚠️ Database unhealthy, skipping alert broadcast');
+          return;
+        }
+
         const recentAlerts = await prismaService.prisma.alert_event.findMany({
           where: {
             acknowledged: false,
@@ -514,6 +533,11 @@ class WebSocketServer {
         }
       } catch (error) {
         console.error('❌ Error broadcasting alerts:', error);
+        // Mark database as not ready if connection fails
+        if (error.code === 'P1001') {
+          console.log('🔄 Database connection lost, marking as not ready');
+          this.isReady = false;
+        }
       }
     }, 15000); // Every 15 seconds
 
@@ -522,6 +546,13 @@ class WebSocketServer {
       if (!this.isReady || this.subscriptions.dashboard.size === 0) return;
 
       try {
+        // Check database health before querying
+        const health = await prismaService.healthCheck();
+        if (health.status !== 'healthy') {
+          console.log('⚠️ Database unhealthy, skipping dashboard broadcast');
+          return;
+        }
+
         const dashboardData = await this.getDashboardData();
         this.broadcastToSubscription(this.subscriptions.dashboard, {
           type: 'dashboard_update',
@@ -530,16 +561,36 @@ class WebSocketServer {
         });
       } catch (error) {
         console.error('❌ Error broadcasting dashboard updates:', error);
+        // Mark database as not ready if connection fails
+        if (error.code === 'P1001') {
+          console.log('🔄 Database connection lost, marking as not ready');
+          this.isReady = false;
+        }
       }
     }, 60000); // Every minute
 
-    // Connection health check
-    setInterval(() => {
+    // Connection health check and database reconnection
+    setInterval(async () => {
+      // Check WebSocket clients
       for (const [clientId, client] of this.clients) {
         if (client.ws.readyState === WebSocket.OPEN) {
           client.ws.ping();
         } else {
           this.handleDisconnect(clientId);
+        }
+      }
+
+      // Try to reconnect database if not ready
+      if (!this.isReady) {
+        console.log('🔄 Attempting database reconnection...');
+        try {
+          const health = await prismaService.healthCheck();
+          if (health.status === 'healthy') {
+            console.log('✅ Database reconnected successfully');
+            this.isReady = true;
+          }
+        } catch (error) {
+          console.log('❌ Database still unavailable:', error.message);
         }
       }
     }, 30000); // Every 30 seconds

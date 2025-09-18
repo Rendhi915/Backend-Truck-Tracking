@@ -124,6 +124,7 @@ class HistoryExporter {
     // Start JSON array
     await fs.writeFile(filepath, '[\n');
     
+    // eslint-disable-next-line no-constant-condition
     while (true) {
       const batch = await prisma.locationHistory.findMany({
         where,
@@ -167,11 +168,12 @@ class HistoryExporter {
         (isFirstBatch ? '' : ',\n') + '  ' + JSON.stringify(record)
       ).join('');
       
+      isFirstBatch = false;
+      
       await fs.appendFile(filepath, jsonString);
       
       totalExported += batch.length;
       skip += this.options.batchSize;
-      isFirstBatch = false;
       
       process.stdout.write(`\r⏳ Exported ${totalExported.toLocaleString()} records`);
     }
@@ -205,6 +207,7 @@ class HistoryExporter {
     let skip = 0;
     let totalExported = 0;
     
+    // eslint-disable-next-line no-constant-condition
     while (true) {
       const batch = await prisma.locationHistory.findMany({
         where,
@@ -280,6 +283,7 @@ SET foreign_key_checks = 0;
     let skip = 0;
     let totalExported = 0;
     
+    // eslint-disable-next-line no-constant-condition
     while (true) {
       const batch = await prisma.locationHistory.findMany({
         where,
@@ -328,6 +332,7 @@ SET foreign_key_checks = 0;
     let skip = 0;
     let totalExported = 0;
     
+    // eslint-disable-next-line no-constant-condition
     while (true) {
       const batch = await prisma.locationHistory.findMany({
         where,
@@ -501,7 +506,8 @@ class HistoryImporter {
     
     const data = await fs.readFile(this.options.filepath, 'utf8');
     const lines = data.split('\n').filter(line => line.trim());
-    const headers = lines[0].split(',');
+    // Headers are available but not used in this implementation
+    // const headers = lines[0].split(',');
     const records = lines.slice(1);
     
     console.log(`Found ${records.length.toLocaleString()} records to import`);

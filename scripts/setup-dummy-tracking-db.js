@@ -97,7 +97,7 @@ require('dotenv').config();
     const rawSql = fs.readFileSync(schemaFile, 'utf8');
 
     // Split SQL into statements while respecting $$ ... $$ (plpgsql) and '...'
-    function splitSql(sql) {
+    const splitSql = (sql) => {
       const stmts = [];
       let buf = '';
       let inDollar = false;

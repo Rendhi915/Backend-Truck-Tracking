@@ -152,11 +152,15 @@ async function seedTruckStatusEvents(trucks) {
     // Create 1-3 status events per truck
     const eventCount = randomInt(1, 3);
     let lastDate = faker.date.between({ from: '2023-01-01', to: '2024-01-01' });
+    let currentLat = 0;
+    let currentLng = 0;
     
     for (let i = 0; i < eventCount; i++) {
       const event = await prisma.truckStatusEvent.create({
         data: {
           truck_id: truck.id,
+          latitude: currentLat,
+          longitude: currentLng,
           status: randomChoice(statuses),
           note: Math.random() > 0.5 ? faker.lorem.sentence() : null,
           changed_at: lastDate,
@@ -199,6 +203,10 @@ async function seedGpsPositions(devices, trucks) {
         lat: baseCoords.lat + randomFloat(-0.01, 0.01, 6),
         lng: baseCoords.lng + randomFloat(-0.01, 0.01, 6)
       };
+      
+      // Use coords for location data
+      const currentLat = coords.lat;
+      const currentLng = coords.lng;
       
       // Create GPS position without PostGIS geography for now
       const position = await prisma.gpsPosition.create({

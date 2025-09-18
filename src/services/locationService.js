@@ -1,5 +1,5 @@
 const pool = require('../config/database');
-const { broadcastTruckUpdate } = require('./websocketService');
+const { broadcastLocationUpdate } = require('./websocketService');
 
 const startRealTimeSimulation = (io) => {
   setInterval(async () => {
@@ -29,7 +29,7 @@ const startRealTimeSimulation = (io) => {
         const currentLng = parseFloat(truck.longitude) || 115.545;
         const currentLat = parseFloat(truck.latitude) || -3.575;
         const currentFuel = parseFloat(truck.fuel_percentage) || 50;
-        const currentSpeed = parseFloat(truck.speed) || 0;
+        // const currentSpeed = parseFloat(speed) || 0; // Will be used for speed calculations
         const currentHeading = parseInt(truck.heading) || 0;
         
         // Simulate movement (small random displacement within PT INDOBARA)

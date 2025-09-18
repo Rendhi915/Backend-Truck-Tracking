@@ -93,7 +93,7 @@ async function main() {
     const concurrency = 10;
     let index = 0;
 
-    async function worker(workerId) {
+    const worker = async (workerId) => {
       while (index < trucks.length) {
         const i = index++;
         const truck = trucks[i];

@@ -65,7 +65,7 @@ let authToken = null;
 
 const authenticate = async () => {
   try {
-    const response = await axios.post(`${API_BASE}/auth/login`, {
+    const response = await axios.post(`${BASE_URL}/api/auth/login`, {
       username: 'admin',
       password: 'admin123'
     });
@@ -245,6 +245,7 @@ const testGetTruckTires = async () => {
       const hasTires = data.tirePressures && data.tirePressures.length > 0;
       
       if (hasTires) {
+        const [,] = workerData; // Destructure but ignore workerId
         const tireStatuses = data.tirePressures.map(tire => tire.status);
         return { 
           success: true, 
@@ -349,7 +350,7 @@ const testGetMiningArea = async () => {
 
 const testGetDashboardStats = async () => {
   try {
-    const response = await axios.get(`${API_BASE}/dashboard/stats`, {
+    const response = await axios.get(`${BASE_URL}/api/dashboard/stats`, {
       headers: { 'Authorization': `Bearer ${authToken}` }
     });
     
@@ -438,7 +439,7 @@ const testUpdateTruckStatus = async () => {
 
 const testUnauthorizedAccess = async () => {
   try {
-    const response = await axios.get(`${API_BASE}/trucks`);
+    await axios.get(`${BASE_URL}/api/trucks`);
     
     // Should fail, so if we get here it's wrong
     return { success: false, error: 'Should have failed without auth token' };
